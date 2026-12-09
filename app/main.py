@@ -21,7 +21,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def startup(): init_db()
 
 def now(): return datetime.now(timezone.utc).isoformat()
-def clean_name(name): return re.sub(r"[^A-Za-z0-9가-힣._ -]", "_", Path(name).name)
+def clean_name(name): return re.sub(r"[^A-Za-z0-9\uac00-\ud7a3._ -]", "_", Path(name).name)
 def require_admin(request: Request):
     if not request.session.get("admin"): raise HTTPException(401,"Administrator login required")
 
@@ -55,17 +55,16 @@ def documents():
 @app.get("/api/graph")
 def graph(): return graph_from_documents(documents())
 
-@app.post("/api/upload", dependencies=[Depends(require_admin)])
-async def upload(file: UploadFile=File(...)):
-    if not file.filename or Path(file.filename).suffix.lower() != ".pdf": raise HTTPException(400,"PDF files only")
+async def ingest_pdf(file: UploadFile):
+    if not file.filename or Path(file.filename).suffix.lower() != ".pdf": raise ValueError("PDF files only")
     content=await file.read()
-    if not content or len(content)>MAX_UPLOAD_BYTES: raise HTTPException(400,"Empty file or size limit exceeded")
+    if not content or len(content)>MAX_UPLOAD_BYTES: raise ValueError("Empty file or size limit exceeded")
     try:
         pdf=fitz.open(stream=content,filetype="pdf")
         text="\n".join(page.get_text() for page in pdf)
         pdf.close()
-    except Exception: raise HTTPException(400,"Unreadable or encrypted PDF")
-    if len(text.strip()) < 20: raise HTTPException(400,"No extractable text: OCR the PDF before upload")
+    except Exception: raise ValueError("Unreadable or encrypted PDF")
+    if len(text.strip()) < 20: raise ValueError("No extractable text: OCR the PDF before upload")
     digest=sha256(text)
     extracted=score_keywords(text)
     stored=f"{uuid.uuid4().hex}.pdf"; (UPLOADS/stored).write_bytes(content)
@@ -73,7 +72,7 @@ async def upload(file: UploadFile=File(...)):
     with connect() as con:
         duplicate=con.execute("SELECT id FROM documents WHERE text_hash=?",(digest,)).fetchone()
         if duplicate:
-            (UPLOADS/stored).unlink(missing_ok=True); raise HTTPException(409,"Duplicate document")
+            (UPLOADS/stored).unlink(missing_ok=True); raise ValueError("Duplicate document")
         cur=con.execute("INSERT INTO documents(title,original_name,stored_name,uploaded_at,text_hash) VALUES(?,?,?,?,?)",(title,clean_name(file.filename),stored,now(),digest))
         doc_id=cur.lastrowid
         for rank,k in enumerate(extracted,1):
@@ -81,7 +80,17 @@ async def upload(file: UploadFile=File(...)):
             kid=con.execute("SELECT id FROM keywords WHERE label=?",(k["label"],)).fetchone()[0]
             con.execute("INSERT INTO document_keywords VALUES(?,?,?,?)",(doc_id,kid,k["score"],rank))
         con.execute("INSERT INTO audit_log(event,detail,created_at) VALUES(?,?,?)",("upload",clean_name(file.filename),now()))
-    return {"id":doc_id,"keywords":extracted,"message":"Uploaded and indexed locally"}
+    return {"id":doc_id,"filename":clean_name(file.filename),"keywords":extracted}
+
+@app.post("/api/upload", dependencies=[Depends(require_admin)])
+async def upload(files: list[UploadFile]=File(...)):
+    if not files: raise HTTPException(400,"Select at least one PDF")
+    if len(files) > 30: raise HTTPException(400,"Upload at most 30 PDFs per batch")
+    uploaded=[]; failed=[]
+    for file in files:
+        try: uploaded.append(await ingest_pdf(file))
+        except ValueError as error: failed.append({"filename":clean_name(file.filename or "unknown"),"reason":str(error)})
+    return {"uploaded":uploaded,"failed":failed,"message":"Batch upload completed"}
 
 @app.delete("/api/documents/{document_id}", dependencies=[Depends(require_admin)])
 def delete(document_id:int):
