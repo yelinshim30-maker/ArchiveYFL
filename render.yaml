@@ -1,0 +1,18 @@
+ 1 file changed, 15 insertions(+)
+ create mode 100644 render.yaml
+services:
+  - type: web
+    name: yfl-archive
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    autoDeployTrigger: commit
+    envVars:
+      - key: YFL_SECRET_KEY
+        generateValue: true
+      - key: YFL_ADMIN_USERNAME
+        value: admin
+      - key: YFL_ADMIN_PASSWORD
+        sync: false
+
