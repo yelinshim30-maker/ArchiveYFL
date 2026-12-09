@@ -1,5 +1,3 @@
- 1 file changed, 15 insertions(+)
- create mode 100644 render.yaml
 services:
   - type: web
     name: yfl-archive
@@ -15,4 +13,3 @@ services:
         value: admin
       - key: YFL_ADMIN_PASSWORD
         sync: false
-
