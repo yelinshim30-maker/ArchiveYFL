@@ -9,7 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from passlib.context import CryptContext
 from .config import STATIC, UPLOADS, MAX_UPLOAD_BYTES, SECRET_KEY, ADMIN_USERNAME, ADMIN_PASSWORD
 from .db import init_db, connect
-from .engine import score_keywords, sha256, graph_from_documents
+from .engine import score_keywords, sha256, graph_from_documents, COUNTRY_LABELS
 from .taxonomy import PALETTE
 
 pwd=CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -49,7 +49,7 @@ def documents():
         docs=[]
         for d in con.execute("SELECT * FROM documents ORDER BY id DESC"):
             keys=con.execute("""SELECT k.label,k.field,k.color,dk.score FROM document_keywords dk JOIN keywords k ON k.id=dk.keyword_id WHERE dk.document_id=? ORDER BY dk.rank""",(d["id"],)).fetchall()
-            docs.append({**dict(d),"keywords":[dict(k) for k in keys]})
+            docs.append({**dict(d),"keywords":[dict(k) for k in keys if k["label"] not in COUNTRY_LABELS]})
     return docs
 
 @app.get("/api/graph")
