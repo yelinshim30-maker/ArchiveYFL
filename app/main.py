@@ -21,7 +21,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def startup(): init_db()
 
 def now(): return datetime.now(timezone.utc).isoformat()
-def clean_name(name): return re.sub(r"[^A-Za-z0-9��-�R._ -]", "_", Path(name).name)
+def clean_name(name): return re.sub(r"[^A-Za-z0-9가-힣._ -]", "_", Path(name).name)
 def require_admin(request: Request):
     if not request.session.get("admin"): raise HTTPException(401,"Administrator login required")
 
